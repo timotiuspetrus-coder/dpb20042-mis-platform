@@ -177,7 +177,7 @@ function initFirebase() {
         // Ensure new fields exist on old data
         if (!db.announcements) db.announcements = [];
         db.quizzes.forEach((q) => { if (q.timeLimitMins === undefined) q.timeLimitMins = 0; });
-        render();
+        render(); renderGoose();
       } else {
         // First run: push seed data to Firebase
         db = seed();
@@ -276,19 +276,20 @@ function render() {
       <aside class="sidebar">
         <div class="brand">
           <span class="course-badge">${COURSE.code}</span>
-          <strong>MIS Course Platform</strong>
+          <strong><span class="brand-ico">🚀</span> MIS Platform</strong>
           <small>${COURSE.name}</small>
         </div>
         <nav>
-          ${NAV[user.role].map(([v, label]) => `<button class="nav-btn ${view === v ? "active" : ""}" data-act="nav" data-view="${v}">${label}</button>`).join("")}
+          ${NAV[user.role].map(([v, label]) => `<button class="nav-btn ${view === v ? "active" : ""}" data-act="nav" data-view="${v}"><span class="nav-ico">${NAV_ICON[v] || "⭐"}</span>${label}</button>`).join("")}
         </nav>
         <div class="user-box">
+          <span class="avatar">${esc(initials(user.name))}</span>
           <div><strong>${esc(user.name)}</strong>${user.role === "lecturer" ? "Lecturer" : "Student · " + esc(user.id)}</div>
-          <button class="btn ghost small" data-act="logout">Log out</button>
+          <button class="btn ghost small" data-act="logout">👋 Log out</button>
         </div>
       </aside>
       <main class="main">
-        <header class="page-head"><h1>${titles[view]}</h1><p>${COURSE.code} · ${COURSE.name}${!FIREBASE_ENABLED ? " · <span style='color:var(--late)'>Local storage mode — set up Firebase to share across devices</span>" : ""}</p></header>
+        <header class="page-head"><h1><span class="head-ico">${NAV_ICON[view] || "⭐"}</span>${view === "home" ? `${greeting()}, ${esc(user.name.split(" ")[0])}! <span class="wave">👋</span>` : titles[view]}</h1><p>${COURSE.code} · ${COURSE.name}${!FIREBASE_ENABLED ? " · <span style='color:var(--late)'>Local storage mode — set up Firebase to share across devices</span>" : ""}</p></header>
         ${VIEWS[view]()}
       </main>
     </div>`;
@@ -297,20 +298,23 @@ function render() {
 // ---------------------------------------------------------------- login
 function loginView() {
   return `
-  <div class="login-wrap"><div class="login-card">
+  <div class="login-wrap">
+    <span class="login-deco">📚</span><span class="login-deco">💡</span><span class="login-deco">🧠</span><span class="login-deco">🏆</span><span class="login-deco">💻</span>
+    <div class="login-card">
+    <span class="login-mascot">👋</span>
     <span class="course-badge">${COURSE.code}</span>
     <h1>${COURSE.name}</h1>
-    <p class="sub">Course platform for notes, quizzes and attendance</p>
+    <p class="sub">Notes, quizzes & attendance — all in one fun place ✨</p>
     <div class="tabs">
-      <button class="${loginTab === "student" ? "active" : ""}" data-act="loginTab" data-tab="student">Student</button>
-      <button class="${loginTab === "lecturer" ? "active" : ""}" data-act="loginTab" data-tab="lecturer">Lecturer</button>
+      <button class="${loginTab === "student" ? "active" : ""}" data-act="loginTab" data-tab="student">🎒 Student</button>
+      <button class="${loginTab === "lecturer" ? "active" : ""}" data-act="loginTab" data-tab="lecturer">👩‍🏫 Lecturer</button>
     </div>
     <form data-form="login" class="stack">
       ${loginTab === "student"
         ? `<label class="field">Student ID<input type="text" name="id" placeholder="e.g. S001" required autofocus></label>`
         : `<label class="field">Lecturer password<input type="password" name="pw" required autofocus></label>`}
       <p class="error" id="loginError"></p>
-      <button class="btn" type="submit">Log in</button>
+      <button class="btn" type="submit">Let's go! 🚀</button>
     </form>
     <p class="hint">Demo: student ID <b>S001</b> · lecturer password <b>${LECTURER_PASSWORD}</b></p>
   </div></div>`;
@@ -330,18 +334,55 @@ function doLogin(form) {
     view = "dashboard";
   }
   try { sessionStorage.setItem("mis-user", JSON.stringify(user)); } catch (e) { /* ignore */ }
-  render();
+  render(); renderGoose();
 }
 function logout() {
   user = null; view = null; ui.taking = null; ui.lastAttempt = null;
   clearTimer();
   try { sessionStorage.removeItem("mis-user"); } catch (e) { /* ignore */ }
-  render();
+  render(); renderGoose();
 }
 
 // ---------------------------------------------------------------- shared pieces
+// ---- fun extras: emoji icons, greeting, confetti
+const NAV_ICON = {
+  dashboard: "📊", announcements: "📣", attendance: "✅", notes: "📚", quizzes: "🧠",
+  students: "🎓", home: "🏠", squizzes: "🧠", myattendance: "📅",
+};
+const CARD_ICON = [
+  [/student/i, "🎓"], [/session/i, "🗓️"], [/attendance|rate/i, "📈"], [/note/i, "📚"],
+  [/quiz score|average/i, "⭐"], [/quiz/i, "🧠"], [/present/i, "🙋"], [/late/i, "⏰"],
+  [/absent/i, "😴"], [/excused/i, "📝"], [/announce/i, "📣"],
+];
+const cardIcon = (label) => (CARD_ICON.find(([re]) => re.test(label)) || [, "✨"])[1];
+const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+function scoreMessage(p) {
+  if (p === 100) return "🏆 Perfect score! You're an MIS legend!";
+  if (p >= 80) return "🎉 Awesome work!";
+  if (p >= 50) return "👍 Nice try — review the notes and go again!";
+  return "💪 Keep practicing — you've got this!";
+}
+function confetti() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const colors = ["#7b5cff", "#ff5fa2", "#3db8ff", "#20c997", "#ffc53d", "#ff6b5b"];
+  for (let i = 0; i < 90; i++) {
+    const p = document.createElement("div");
+    p.className = "confetti-piece";
+    p.style.left = Math.random() * 100 + "vw";
+    p.style.background = colors[i % colors.length];
+    p.style.animationDuration = 1.8 + Math.random() * 1.6 + "s";
+    p.style.animationDelay = Math.random() * 0.4 + "s";
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 4000);
+  }
+}
+
 function card(label, value, color = "") {
-  return `<div class="card ${color}"><span class="card-label">${label}</span><span class="card-value">${value}</span></div>`;
+  return `<div class="card ${color}"><span class="card-ico">${cardIcon(label)}</span><span class="card-label">${label}</span><span class="card-value">${value}</span></div>`;
 }
 function barChart(items) {
   if (!items.length) return `<p class="empty">No data yet.</p>`;
@@ -354,6 +395,82 @@ function barChart(items) {
 }
 const statusPill = (st) => (st ? `<span class="pill ${st}">${cap(st)}</span>` : `<span class="pill">Not marked</span>`);
 
+// ================================================================ AI INSIGHTS (Lecturer)
+function aiInsights() {
+  const sess = sortedSessions();
+  if (!db.students.length) return "";
+  const insights = [];
+
+  // 1. Attendance trend
+  if (sess.length >= 2) {
+    const last2 = sess.slice(-2).map(sessionRate);
+    const diff = last2[1] - last2[0];
+    if (diff <= -10) insights.push({ icon: "📉", level: "warn", text: `Attendance dropped by <strong>${Math.abs(diff)}%</strong> in the last session. Consider following up with absent students.` });
+    else if (diff >= 10) insights.push({ icon: "📈", level: "good", text: `Great — attendance rose by <strong>${diff}%</strong> since the last session! Keep the momentum. 🎉` });
+  }
+
+  // 2. At-risk students
+  const atRisk = db.students.filter((s) => { const r = studentRate(s.id); return r !== null && r < 80; });
+  if (atRisk.length > 0) {
+    insights.push({ icon: "⚠️", level: "warn", text: `<strong>${atRisk.length} student${atRisk.length > 1 ? "s are" : " is"}</strong> below the 80% attendance threshold: ${atRisk.map((s) => esc(s.name)).join(", ")}.` });
+  } else if (sess.length > 0) {
+    insights.push({ icon: "✅", level: "good", text: "All students are above the 80% attendance threshold. Excellent class engagement!" });
+  }
+
+  // 3. Quiz engagement
+  const publishedQ = db.quizzes.filter((q) => q.published);
+  if (publishedQ.length > 0) {
+    const attempted = db.students.filter((s) => publishedQ.some((q) => bestResult(q.id, s.id)));
+    const pctAttempt = pct(attempted.length, db.students.length);
+    if (pctAttempt < 50) {
+      insights.push({ icon: "📝", level: "warn", text: `Only <strong>${pctAttempt}%</strong> of students have attempted at least one quiz. Consider reminding the class! 🔔` });
+    } else if (pctAttempt === 100) {
+      insights.push({ icon: "🏆", level: "good", text: "Every student has attempted at least one quiz — 100% engagement! That's amazing." });
+    }
+
+    // 4. Hard quiz detector
+    publishedQ.forEach((q) => {
+      const qResults = db.results.filter((r) => r.quizId === q.id);
+      if (qResults.length >= 3) {
+        const avg = Math.round(qResults.reduce((s, r) => s + (r.score / r.total) * 100, 0) / qResults.length);
+        if (avg < 50) insights.push({ icon: "🧠", level: "info", text: `<strong>${esc(q.title)}</strong> has an average score of only <strong>${avg}%</strong>. Students may need a revision session on this topic.` });
+        else if (avg === 100) insights.push({ icon: "🌟", level: "good", text: `Everyone scored 100% on <strong>${esc(q.title)}</strong>! Perfect mastery. 🎉` });
+      }
+    });
+  }
+
+  // 5. Notes coverage
+  const chapters = [...new Set(db.notes.map((n) => n.chapter))];
+  if (db.notes.length === 0) {
+    insights.push({ icon: "📚", level: "info", text: "No notes published yet. Students benefit greatly from having reading materials available before quizzes." });
+  } else if (chapters.length >= 4) {
+    insights.push({ icon: "📚", level: "good", text: `You've published notes across <strong>${chapters.length} chapters</strong> — great resource coverage!` });
+  }
+
+  // 6. Orphan quiz
+  const unpublished = db.quizzes.filter((q) => !q.published);
+  if (unpublished.length > 0) {
+    insights.push({ icon: "💡", level: "info", text: `You have <strong>${unpublished.length} unpublished quiz${unpublished.length > 1 ? "zes" : ""}</strong> (${unpublished.map((q) => esc(q.title)).join(", ")}). Ready to publish?` });
+  }
+
+  if (!insights.length) return "";
+
+  return `
+    <section class="panel ai-insights-panel">
+      <div class="panel-head">
+        <h2>🤖 AI Insights</h2>
+        <span class="ai-badge">Auto-generated · ${insights.length} insight${insights.length !== 1 ? "s" : ""}</span>
+      </div>
+      <div class="ai-insights-list">
+        ${insights.map((ins) => `
+          <div class="ai-insight ${ins.level}">
+            <span class="ai-ins-ico">${ins.icon}</span>
+            <p>${ins.text}</p>
+          </div>`).join("")}
+      </div>
+    </section>`;
+}
+
 // ================================================================ LECTURER VIEWS
 function vDashboard() {
   const sess = sortedSessions();
@@ -364,6 +481,7 @@ function vDashboard() {
   const recent = [...db.results].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
 
   return `
+    ${aiInsights()}
     <section class="cards">
       ${card("Students", db.students.length)}
       ${card("Class sessions", db.sessions.length, "purple")}
@@ -766,6 +884,7 @@ function vStudentQuizzes() {
       <section class="panel">
         <div class="panel-head"><h2>Result – ${esc(lq.title)}</h2><button class="btn ghost small" data-act="closeReview">Back to quizzes</button></div>
         <p>Your score: <span class="score-big">${la.score}/${la.total}</span> (${pct(la.score, la.total)}%)</p>
+        <div class="score-msg">${scoreMessage(pct(la.score, la.total))}</div>
         ${lq.questions.map((q, i) => `
           <div class="q-block"><div class="q-title">${i + 1}. ${esc(q.q)}</div>
             ${q.options.map((o, j) => {
@@ -964,7 +1083,8 @@ const forms = {
     if (attended(cur)) { toast("You are already checked in"); return; }
     setRec(s.id, user.id, { status: "present" });
     render();
-    toast(`Checked in: ${s.title}`);
+    toast(`🎉 Checked in: ${s.title}`);
+    confetti();
   },
   submitQuiz: (f, autoSubmit = false) => {
     clearTimer();
@@ -981,6 +1101,7 @@ const forms = {
     ui.taking = null;
     ui.lastAttempt = { quizId: q.id, answers, score, total: q.questions.length };
     render(); window.scrollTo(0, 0);
+    if (pct(score, q.questions.length) >= 80) confetti();
   },
 };
 
@@ -999,6 +1120,260 @@ const changes = {
   noteChapter: (el) => { ui.noteChapter = el.value; $("#noteList").innerHTML = noteListHTML(user.role === "lecturer"); },
   draftAns: (el) => (ui.draft.questions[+el.dataset.i].answer = +el.dataset.j),
 };
+
+// ================================================================ GOOSE BOT
+// A fully-offline AI-flavoured chatbot for students.
+// Knows the course content, the student's own stats, and has a sassy goose personality.
+
+const GOOSE_NAME = "Goose";
+const GOOSE_AVT  = "🪿";
+
+// ---- knowledge base: topic → facts from course notes
+const GOOSE_KB = [
+  {
+    keys: ["mis", "management information", "what is mis"],
+    answer: "MIS stands for **Management Information System** — a system that collects, processes and presents information to help managers make decisions. It's literally the whole course we're in, so… good luck forgetting that! 🪿",
+  },
+  {
+    keys: ["tps", "transaction processing"],
+    answer: "**TPS (Transaction Processing System)** records day-to-day routine transactions — like sales, payroll, reservations. Used by operational staff. Think of it as the boring but super-important backbone of every business. 📋",
+  },
+  {
+    keys: ["dss", "decision support"],
+    answer: "**DSS (Decision Support System)** helps managers analyse semi-structured decisions using 'what-if' scenarios. It's like a smart calculator that says 'here are your options, human — choose wisely.' 🤔",
+  },
+  {
+    keys: ["ess", "executive support", "executive information"],
+    answer: "**ESS / EIS (Executive Support System)** provides dashboards and trend summaries for top-level management. The big bosses need pretty charts, not raw data. 📊",
+  },
+  {
+    keys: ["data", "information", "knowledge", "data vs information"],
+    answer: "Quick recap 🪿:\n• **Data** = raw facts (e.g. '85', 'Ali')\n• **Information** = processed data with meaning (e.g. 'Ali scored 85%')\n• **Knowledge** = understanding gained from information (e.g. 'Ali understands Chapter 1')\nThe exam WILL ask this. I'm just saying. 👀",
+  },
+  {
+    keys: ["components", "hardware", "software", "people", "procedures", "network"],
+    answer: "The 6 components of an IS:\n1. **Hardware** – physical devices\n2. **Software** – the programs\n3. **Data** – stored facts\n4. **Procedures** – rules for using the system\n5. **People** – users & IT staff\n6. **Network** – connects everything\n\nMemory trick: **HSDPPN** — 'Has Six Ducks Paddling Past Nights' 🦆",
+  },
+  {
+    keys: ["dbms", "database", "database management"],
+    answer: "A **Database** is an organised collection of related data. A **DBMS** is the software to manage it (e.g. MySQL, Oracle). Benefits: less redundancy, better integrity, stronger security, easier sharing. 🗃️",
+  },
+  {
+    keys: ["ecommerce", "e-commerce", "b2c", "b2b", "c2c", "g2c"],
+    answer: "E-Commerce models 🛒:\n• **B2C** — Business to Consumer (Shopee, Lazada)\n• **B2B** — Business to Business (supplier → factory)\n• **C2C** — Consumer to Consumer (Carousell)\n• **G2C** — Government to Citizen (online tax filing)\n\nJust remember: who is selling to whom! 🪿",
+  },
+  {
+    keys: ["ethics", "privacy", "security", "threat", "malware", "virus", "phishing"],
+    answer: "Chapter 5 vibes 🛡️:\n• **Threats**: viruses, malware, phishing, hacking, human error\n• **Controls**: strong passwords, firewalls, antivirus, encryption, regular backups\n• **Ethics**: privacy, intellectual property, accuracy of data\n\nBasic rule: don't click suspicious links! Unlike a certain goose who clicks everything. 🪿",
+  },
+  {
+    keys: ["quiz", "quiz tip", "how to pass", "study tip", "exam tip"],
+    answer: "GOOSE EXAM TIPS 🪿📝:\n1. Read the question TWICE — MIS has tricky wording\n2. TPS = operational, MIS = middle mgmt, DSS = semi-structured, ESS = top-level\n3. Data → Information → Knowledge (always in this order!)\n4. 6 IS components: Hardware, Software, Data, Procedures, People, Network\n5. Breathe. You got this. I believe in you! 🎉",
+  },
+  {
+    keys: ["chapter 1", "chapter one", "intro"],
+    answer: "**Chapter 1 – Introduction to Information Systems** covers:\n• What is data, information, knowledge\n• The 6 components of an IS\n• Types of IS (TPS, MIS, DSS, ESS)\n\nPro tip: Chapter 1 is basically the foundation of everything else. Nail this and the rest makes sense! 🏗️",
+  },
+  {
+    keys: ["chapter 2"],
+    answer: "**Chapter 2 – IS in Organisations** covers the types of IS in a business hierarchy:\n• TPS at the bottom (operational)\n• MIS in the middle (management)\n• DSS for decisions\n• ESS at the top (executive)\n\nThink of it like a pyramid 🔺 of information needs!",
+  },
+  {
+    keys: ["chapter 3"],
+    answer: "**Chapter 3 – Data & Knowledge Management** covers databases, DBMS, data warehouses and data mining.\n\nKey point: a **data warehouse** stores historical data from many sources for analysis. **Data mining** finds hidden patterns in big datasets. 🔍",
+  },
+  {
+    keys: ["chapter 4", "telecom", "internet", "e-business"],
+    answer: "**Chapter 4 – Telecommunications, Internet & E-Business** covers networks, the internet, and e-commerce models (B2C, B2B, C2C, G2C).\n\nFun fact: the internet is just a very large network. Groundbreaking, I know. 🌐🪿",
+  },
+  {
+    keys: ["chapter 5"],
+    answer: "**Chapter 5 – Ethics, Privacy & Information Security** covers cyber threats, security controls, and ethical issues like privacy and intellectual property.\n\nRemember: with great data comes great responsibility! 🦸",
+  },
+  {
+    keys: ["attendance", "my attendance", "how many", "absent", "present"],
+    answer: null, // handled dynamically
+  },
+  {
+    keys: ["score", "my score", "my quiz", "how did i do", "my result"],
+    answer: null, // handled dynamically
+  },
+  {
+    keys: ["honk", "goose", "who are you", "what are you", "hello goose", "hi goose"],
+    answer: "HONK HONK! 🪿 I'm **Goose**, your friendly (sometimes chaotic) MIS study buddy! I know all about your course content, can check your attendance and quiz scores, and I'm always here to honk helpful facts at you. What do you need? 🪿",
+  },
+  {
+    keys: ["joke", "funny", "make me laugh"],
+    answer: null, // handled with random jokes
+  },
+  {
+    keys: ["help", "what can you do", "commands"],
+    answer: "Here's what I can help with 🪿:\n• **Course content** — ask about any chapter or concept!\n• **My attendance** — 'what's my attendance?'\n• **My quiz score** — 'how did I do in quizzes?'\n• **Study tips** — 'give me quiz tips'\n• **Jokes** — 'tell me a joke'\n• **Just honk** — literally type 'honk'\n\nI'm basically a very smart goose. 🏆",
+  },
+];
+
+const GOOSE_JOKES = [
+  "Why did the goose join the IT course? Because it heard there was a LOT of **data** to eat! 🪿😂",
+  "How does a goose store data? In a **POND** — Persistent Object Networked Database! Okay I made that up. 🦆",
+  "What do you call a goose who aces every quiz? An **ace-cident**. The goose didn't even study. 🪿💅",
+  "Why did the student fail the MIS exam? They confused TPS with 'Tea Please Sir'. Easy mistake. ☕",
+  "HONK HONK! That's goose for 'your code has a bug'. Actually no, I just wanted to honk. 🪿",
+  "What's a goose's favourite data structure? A **linked list** — because geese always walk in a line! 🦆🦆🦆",
+  "Why did the lecturer cross the road? To get to the other **slide**. 😂🪿",
+];
+
+const GOOSE_GREETINGS = [
+  "HONK HONK! 🪿 Ready to ace this course?",
+  "Oh hello there, human! 🪿 Need some MIS wisdom?",
+  "Goose is IN. What can I honk at you today? 🪿",
+  "Ahh a student approaches! Fear not — Goose knows all. 🪿✨",
+  "HONK! Ready to study? Or at least pretend to? 🪿",
+];
+
+const GOOSE_FALLBACK = [
+  "Hmm, I'm not sure about that one 🪿… but I'm very confident about everything in Chapters 1–5! Try asking me about a topic.",
+  "HONK? I understood some of those words. Try asking about MIS, databases, e-commerce, or quiz tips! 🪿",
+  "That's outside my pond 🌊. I'm best with MIS course stuff — chapters, concepts, your attendance and quiz scores!",
+  "I'm a goose, not a miracle worker 🪿. Ask me about the course content and I'll honk the answer right back!",
+];
+
+// ---- bot state (not in ui to survive re-renders)
+const goose = {
+  open: false,
+  history: [], // [{ from: "user"|"bot", text }]
+};
+
+function gooseReply(input) {
+  const msg = input.toLowerCase().trim();
+
+  // greetings
+  if (/^(hi|hello|hey|sup|yo|hola|honk)\b/.test(msg)) {
+    return GOOSE_GREETINGS[Math.floor(Math.random() * GOOSE_GREETINGS.length)];
+  }
+
+  // joke
+  if (/joke|funny|laugh|hilarious/.test(msg)) {
+    return GOOSE_JOKES[Math.floor(Math.random() * GOOSE_JOKES.length)];
+  }
+
+  // personal attendance
+  if (/attendance|how many.*absent|how many.*present|my rate/.test(msg)) {
+    const rate = studentRate(user.id);
+    if (rate === null) return "You have no recorded sessions yet, so your attendance is… technically perfect? 🪿 (There's nothing to miss!)";
+    const verdict = rate >= 80 ? "🎉 That's above 80% — keep it up!" : "😬 That's below 80%… the warning zone. Time to show up more!";
+    return `Your attendance rate is **${rate}%**. ${verdict} 🪿`;
+  }
+
+  // personal quiz
+  if (/my score|my quiz|how did i do|my result|my average/.test(msg)) {
+    const avg = studentQuizAvg(user.id);
+    const taken = db.quizzes.filter((q) => bestResult(q.id, user.id)).length;
+    const total = db.quizzes.filter((q) => q.published).length;
+    if (!taken) return "You haven't attempted any quizzes yet! 🪿 Go try one — I promise it won't hurt. Much.";
+    const verdict = avg >= 80 ? "Impressive! 🏆" : avg >= 50 ? "Not bad! Review your notes and try again 📚" : "Yikes — but every expert was once a beginner! 💪";
+    return `You've completed **${taken}/${total}** quizzes with an average of **${avg}%**. ${verdict} 🪿`;
+  }
+
+  // KB lookup
+  for (const entry of GOOSE_KB) {
+    if (entry.keys.some((k) => msg.includes(k))) {
+      if (entry.answer) return entry.answer;
+    }
+  }
+
+  // fallback
+  return GOOSE_FALLBACK[Math.floor(Math.random() * GOOSE_FALLBACK.length)];
+}
+
+function gooseMsgHTML(msg) {
+  // bold **text** markdown
+  const html = esc(msg).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
+  return html;
+}
+
+function renderGoose() {
+  // remove existing widget first
+  const old = $("#goose-widget");
+  if (old) old.remove();
+
+  if (!user || user.role !== "student") return;
+
+  const widget = document.createElement("div");
+  widget.id = "goose-widget";
+  widget.innerHTML = `
+    <button class="goose-fab" id="gooseFab" title="Chat with Goose Bot">
+      <span class="goose-fab-ico">${GOOSE_AVT}</span>
+      ${!goose.open && goose.history.length === 0 ? `<span class="goose-ping"></span>` : ""}
+    </button>
+    ${goose.open ? `
+    <div class="goose-panel">
+      <div class="goose-header">
+        <span class="goose-hd-ico">${GOOSE_AVT}</span>
+        <div>
+          <strong>${GOOSE_NAME} Bot</strong>
+          <small>Your MIS study buddy ✨</small>
+        </div>
+        <button class="goose-close" id="gooseClose">✕</button>
+      </div>
+      <div class="goose-body" id="gooseBody">
+        ${goose.history.length === 0 ? `
+          <div class="goose-bubble bot">
+            ${gooseMsgHTML(GOOSE_GREETINGS[0])}<br><br>
+            Ask me about <strong>MIS topics</strong>, your <strong>attendance</strong>, <strong>quiz scores</strong>, or just say <strong>honk</strong>! 🪿
+          </div>` : ""}
+        ${goose.history.map((m) => `<div class="goose-bubble ${m.from}">${gooseMsgHTML(m.text)}</div>`).join("")}
+      </div>
+      <div class="goose-footer">
+        <div class="goose-chips">
+          ${["My attendance", "My quiz score", "Quiz tips", "Tell me a joke", "What is MIS?"].map((c) =>
+            `<button class="goose-chip" data-goose-chip="${esc(c)}">${c}</button>`).join("")}
+        </div>
+        <form class="goose-input-row" id="gooseForm">
+          <input id="gooseInput" type="text" placeholder="Ask Goose anything…" autocomplete="off" maxlength="200">
+          <button type="submit" class="goose-send">🪿</button>
+        </form>
+      </div>
+    </div>` : ""}
+  `;
+  document.body.appendChild(widget);
+
+  // ---- bind events
+  document.getElementById("gooseFab").onclick = () => {
+    goose.open = !goose.open;
+    renderGoose();
+    if (goose.open) setTimeout(() => { const b = document.getElementById("gooseBody"); if (b) b.scrollTop = b.scrollHeight; }, 50);
+  };
+  if (goose.open) {
+    document.getElementById("gooseClose").onclick = () => { goose.open = false; renderGoose(); };
+    document.getElementById("gooseForm").onsubmit = (e) => { e.preventDefault(); gooseSend(); };
+
+    document.querySelectorAll("[data-goose-chip]").forEach((btn) => {
+      btn.onclick = () => { gooseSend(btn.dataset.gooseChip); };
+    });
+
+    const inp = document.getElementById("gooseInput");
+    if (inp) inp.focus();
+  }
+}
+
+function gooseSend(text) {
+  const inp = document.getElementById("gooseInput");
+  const msg = (text || (inp ? inp.value.trim() : "")).trim();
+  if (!msg) return;
+  if (inp) inp.value = "";
+
+  goose.history.push({ from: "user", text: msg });
+  renderGoose();
+
+  // scroll to bottom, then reply after short delay
+  setTimeout(() => {
+    const body = document.getElementById("gooseBody");
+    if (body) body.scrollTop = body.scrollHeight;
+    goose.history.push({ from: "bot", text: gooseReply(msg) });
+    renderGoose();
+    setTimeout(() => { const b = document.getElementById("gooseBody"); if (b) b.scrollTop = b.scrollHeight; }, 50);
+  }, 320);
+}
 
 // ---- event delegation (set once on #app)
 app.addEventListener("click", (e) => {
@@ -1021,9 +1396,8 @@ app.addEventListener("change", (e) => {
 // ---- boot
 if (FIREBASE_ENABLED) {
   initFirebase();
-  // render a loading screen immediately; Firebase listener will call render() with data
-  render();
+  render(); renderGoose();
 } else {
   loadLocalStorage();
-  render();
+  render(); renderGoose();
 }
