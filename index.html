@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DPB20042 MIS Course Platform</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- The whole app is rendered by app.js -->
+  <div id="app"></div>
+
+  <!--
+    Firebase Realtime Database SDK (compat build — no bundler needed).
+    These scripts load Firebase globally.  app.js checks FIREBASE_ENABLED
+    before calling any Firebase API, so the app works fine even when the
+    scripts fail to load (e.g. offline / no config set yet).
+  -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+  <script src="app.js"></script>
+</body>
+</html>
