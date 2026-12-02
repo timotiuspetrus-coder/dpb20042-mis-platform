@@ -260,7 +260,7 @@ const ui = {
 
 const NAV = {
   lecturer: [["dashboard", "Dashboard"], ["announcements", "Announcements"], ["attendance", "Attendance"], ["notes", "Notes"], ["quizzes", "Quizzes"], ["students", "Students"]],
-  student:  [["home", "Home"], ["announcements", "Announcements"], ["notes", "Notes"], ["squizzes", "Quizzes"], ["myattendance", "My Attendance"]],
+  student:  [["home", "Home"], ["announcements", "Announcements"], ["notes", "Notes"], ["squizzes", "Quizzes"], ["myattendance", "My Attendance"], ["quest", "MIS Quest"]],
 };
 
 // ---------------------------------------------------------------- render
@@ -347,7 +347,7 @@ function logout() {
 // ---- fun extras: emoji icons, greeting, confetti
 const NAV_ICON = {
   dashboard: "📊", announcements: "📣", attendance: "✅", notes: "📚", quizzes: "🧠",
-  students: "🎓", home: "🏠", squizzes: "🧠", myattendance: "📅",
+  students: "🎓", home: "🏠", squizzes: "🧠", myattendance: "📅", quest: "⚔️",
 };
 const CARD_ICON = [
   [/student/i, "🎓"], [/session/i, "🗓️"], [/attendance|rate/i, "📈"], [/note/i, "📚"],
@@ -929,10 +929,507 @@ function vMyAttendance() {
     </section>`;
 }
 
+// ================================================================ MIS QUEST — RPG dungeon game
+// Canvas-based top-down RPG. Student walks through chapter rooms, fights quiz battles.
+// All question content pulled from db.quizzes (lecturer's quizzes) + built-in KB questions.
+
+const Q_TILES = { FLOOR: 0, WALL: 1, DOOR: 2, QUESTION: 3, BOSS: 4, HEAL: 5, START: 6 };
+const Q_TILE  = 44; // pixels per tile
+const Q_COLS  = 20; // tiles per room width
+const Q_ROWS  = 11; // tiles per room height (odd number keeps midpoint clean)
+const Q_ROOMS = 5;
+const Q_MID   = Math.floor(Q_ROWS / 2); // door row
+
+// Built-in question pool
+const QUEST_QUESTIONS = [
+  { q: "What does MIS stand for?", options: ["Management Information System","Main Internet Service","Multiple Input System","Managed Interface Software"], answer: 0 },
+  { q: "Data → __ → Knowledge", options: ["Facts","Information","Storage","Reports"], answer: 1 },
+  { q: "Which system records daily transactions?", options: ["DSS","ESS","TPS","MIS"], answer: 2 },
+  { q: "ESS is primarily used by which level?", options: ["Operational","Middle management","Senior management","IT staff"], answer: 2 },
+  { q: "A DBMS example is:", options: ["Microsoft Word","MySQL","Photoshop","Google Maps"], answer: 1 },
+  { q: "B2C e-commerce means:", options: ["Bank to Customer","Business to Consumer","Business to Company","Bot to Consumer"], answer: 1 },
+  { q: "Phishing is a type of:", options: ["Hardware failure","Cyber threat","Database error","Network upgrade"], answer: 1 },
+  { q: "Which IS component are 'Procedures'?", options: ["Physical devices","Rules for using the system","Software programs","Network cables"], answer: 1 },
+  { q: "Data mining finds:", options: ["Lost files","Hidden patterns in datasets","Network passwords","Hardware errors"], answer: 1 },
+  { q: "DSS helps with:", options: ["Daily transactions","Semi-structured decisions","Hardware purchases","Email management"], answer: 1 },
+  { q: "Which IS component includes people?", options: ["Hardware","Software","Network","Human resources / People"], answer: 3 },
+  { q: "TPS stands for:", options: ["Total Processing Service","Transaction Processing System","Technical Product Suite","Transfer Protocol System"], answer: 1 },
+];
+
+// ---- Polyfill for ctx.roundRect (not available in all browsers)
+function qRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+// ---- Build dungeon map
+function buildDungeon() {
+  const TW = Q_COLS * Q_ROOMS;
+  const map = Array.from({ length: Q_ROWS }, () => Array(TW).fill(Q_TILES.WALL));
+
+  for (let r = 0; r < Q_ROOMS; r++) {
+    const ox = r * Q_COLS;
+    // Carve floor
+    for (let y = 1; y < Q_ROWS - 1; y++)
+      for (let x = ox + 1; x < ox + Q_COLS - 1; x++)
+        map[y][x] = Q_TILES.FLOOR;
+    // Right door gap
+    if (r < Q_ROOMS - 1) {
+      map[Q_MID][ox + Q_COLS - 1] = Q_TILES.DOOR;
+      map[Q_MID + 1][ox + Q_COLS - 1] = Q_TILES.DOOR;
+    }
+    // Left door gap
+    if (r > 0) {
+      map[Q_MID][ox] = Q_TILES.DOOR;
+      map[Q_MID + 1][ox] = Q_TILES.DOOR;
+    }
+    // Question tiles — keep them away from walls (y 2..Q_ROWS-3, x 2..Q_COLS-3)
+    const qPos = [[3,2],[8,4],[14,2],[5,7],[16,6]];
+    for (let i = 0; i < qPos.length; i++) {
+      const [dx, dy] = qPos[i];
+      const tx = ox + dx + 1, ty = dy;
+      if (ty < 1 || ty >= Q_ROWS - 1) continue;
+      map[ty][tx] = (r === Q_ROOMS - 1 && i === 4) ? Q_TILES.BOSS : Q_TILES.QUESTION;
+    }
+    // Heal tile per non-boss room
+    if (r < Q_ROOMS - 1) map[Q_ROWS - 3][ox + Q_COLS - 4] = Q_TILES.HEAL;
+    // Start marker
+    if (r === 0) map[Q_MID][ox + 2] = Q_TILES.START;
+  }
+  return { map, TW };
+}
+
+// ---- Game state
+const quest = {
+  active: false,
+  px: 2, py: Q_MID,
+  hp: 5, maxHp: 5,
+  xp: 0, level: 1,
+  defeatedTiles: new Set(),
+  battle: null,
+  message: "",
+  animFrame: null,
+  keys: {},
+  camX: 0,     // current camera x in pixels (smooth)
+  camXTarget: 0,
+  won: false, lost: false,
+};
+
+function questReset() {
+  cancelAnimationFrame(quest.animFrame);
+  quest.active = false;
+  quest.px = 2; quest.py = Q_MID;
+  quest.hp = quest.maxHp = 5;
+  quest.xp = 0; quest.level = 1;
+  quest.defeatedTiles = new Set();
+  quest.battle = null; quest.message = "";
+  quest.animFrame = null; quest.keys = {};
+  quest.camX = 0; quest.camXTarget = 0;
+  quest.won = false; quest.lost = false;
+}
+
+function questQPool() {
+  const dbQs = db.quizzes.flatMap((quiz) =>
+    quiz.questions.map((q) => ({ q: q.q, options: q.options, answer: q.answer }))
+  );
+  return dbQs.length >= 5 ? dbQs : [...dbQs, ...QUEST_QUESTIONS];
+}
+
+function getQForTile(tileKey) {
+  const pool = questQPool();
+  const seed = tileKey.split(",").reduce((a, c) => a + Math.abs(parseInt(c, 10)), 0);
+  return pool[seed % pool.length];
+}
+
+// ---- Drawing helpers
+function qDrawRoundTile(ctx, sx, sy, color, label, fontSize) {
+  ctx.fillStyle = color;
+  qRoundRect(ctx, sx + 5, sy + 5, Q_TILE - 10, Q_TILE - 10, 7);
+  ctx.fill();
+  ctx.font = `bold ${fontSize || 20}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, sx + Q_TILE / 2, sy + Q_TILE / 2);
+}
+
+function questDraw(canvas) {
+  const { map, TW } = questDungeonRef;
+  const ctx = canvas.getContext("2d");
+  const vW = canvas.width, vH = canvas.height;
+
+  // Smooth camera
+  quest.camXTarget = quest.px * Q_TILE - vW / 2 + Q_TILE / 2;
+  quest.camX += (quest.camXTarget - quest.camX) * 0.18;
+  const camX = Math.max(0, Math.min(quest.camX, TW * Q_TILE - vW));
+
+  ctx.clearRect(0, 0, vW, vH);
+
+  // Background
+  ctx.fillStyle = "#1a1430";
+  ctx.fillRect(0, 0, vW, vH);
+
+  // Tiles
+  const startTX = Math.max(0, Math.floor(camX / Q_TILE) - 1);
+  const endTX   = Math.min(TW, startTX + Math.ceil(vW / Q_TILE) + 3);
+
+  for (let y = 0; y < Q_ROWS; y++) {
+    for (let x = startTX; x < endTX; x++) {
+      const sx = Math.round(x * Q_TILE - camX);
+      const sy = y * Q_TILE;
+      const t  = map[y][x];
+      const key = `${x},${y}`;
+      const cleared = quest.defeatedTiles.has(key);
+
+      if (t === Q_TILES.WALL) {
+        ctx.fillStyle = "#2b2340";
+        ctx.fillRect(sx, sy, Q_TILE, Q_TILE);
+        ctx.fillStyle = "#3d3056";
+        ctx.fillRect(sx + 2, sy + 2, Q_TILE - 4, Q_TILE - 4);
+        // Mortar lines
+        ctx.fillStyle = "#2b2340";
+        ctx.fillRect(sx, sy + Q_TILE / 2, Q_TILE, 2);
+        ctx.fillRect(sx + Q_TILE / 2, sy, 2, Q_TILE);
+      } else {
+        // Floor base
+        ctx.fillStyle = y === 0 || y === Q_ROWS - 1 ? "#2b2340" : (t === Q_TILES.DOOR ? "#ffc53d" : "#e8d5b5");
+        ctx.fillRect(sx, sy, Q_TILE, Q_TILE);
+        // Tile grout lines
+        if (t === Q_TILES.FLOOR || t === Q_TILES.START) {
+          ctx.fillStyle = "#d4bc98";
+          ctx.fillRect(sx, sy, Q_TILE, 1);
+          ctx.fillRect(sx, sy, 1, Q_TILE);
+        }
+
+        if (t === Q_TILES.DOOR) {
+          ctx.fillStyle = "#2b2340";
+          ctx.fillRect(sx + Q_TILE/2 - 6, sy + 2, 12, 20);
+          ctx.fillStyle = "#ffd770";
+          ctx.fillRect(sx + Q_TILE/2 - 2, sy + 10, 4, 4);
+        } else if (t === Q_TILES.QUESTION) {
+          if (!cleared) {
+            qDrawRoundTile(ctx, sx, sy, "#7b5cff", "?", 22);
+            ctx.fillStyle = "#fff";
+          } else {
+            qDrawRoundTile(ctx, sx, sy, "#20c997", "✓", 18);
+            ctx.fillStyle = "#fff";
+          }
+        } else if (t === Q_TILES.BOSS) {
+          if (!cleared) {
+            qDrawRoundTile(ctx, sx, sy, "#ff5fa2", "👾", 20);
+          } else {
+            qDrawRoundTile(ctx, sx, sy, "#20c997", "✓", 18);
+            ctx.fillStyle = "#fff";
+          }
+        } else if (t === Q_TILES.HEAL && !cleared) {
+          qDrawRoundTile(ctx, sx, sy, "#20c997", "💊", 20);
+        }
+      }
+    }
+  }
+
+  // Player sprite
+  const px = Math.round(quest.px * Q_TILE - camX);
+  const py = quest.py * Q_TILE;
+  ctx.fillStyle = "#7b5cff";
+  qRoundRect(ctx, px + 5, py + 3, Q_TILE - 10, Q_TILE - 6, 9);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.font = "22px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("🧑‍💻", px + Q_TILE / 2, py + Q_TILE / 2);
+
+  // Chapter banners
+  ctx.font = "bold 11px sans-serif";
+  const chapters = ["Ch.1 · Intro","Ch.2 · Orgs","Ch.3 · Data","Ch.4 · Web","Ch.5 · Ethics"];
+  for (let r = 0; r < Q_ROOMS; r++) {
+    const lx = r * Q_COLS * Q_TILE + (Q_COLS / 2) * Q_TILE - camX;
+    if (lx < -80 || lx > vW + 80) continue;
+    const label = chapters[r];
+    const lw = ctx.measureText(label).width + 16;
+    ctx.fillStyle = "rgba(43,35,64,.75)";
+    ctx.fillRect(lx - lw / 2, 4, lw, 18);
+    ctx.fillStyle = "#ffc53d";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(label, lx, 17);
+  }
+
+  // HUD
+  drawQuestHUD(ctx, vW, vH);
+
+  // Toast message
+  if (quest.message) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const mw = Math.min(vW - 40, 360);
+    ctx.fillStyle = "rgba(43,35,64,.88)";
+    qRoundRect(ctx, vW / 2 - mw / 2, vH / 2 - 24, mw, 48, 10);
+    ctx.fill();
+    ctx.strokeStyle = "#ffc53d";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.font = "bold 14px sans-serif";
+    ctx.fillStyle = "#fff";
+    ctx.fillText(quest.message, vW / 2, vH / 2);
+  }
+}
+
+function drawQuestHUD(ctx, vW, vH) {
+  const bW = 100, bH = 12, m = 10, lh = 22;
+  ctx.fillStyle = "rgba(20,16,38,.82)";
+  qRoundRect(ctx, m, m, bW + 56, 68, 8);
+  ctx.fill();
+
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+
+  // HP
+  ctx.font = "bold 11px sans-serif";
+  ctx.fillStyle = "#ffb3b3";
+  ctx.fillText("❤️", m + 6, m + 14);
+  ctx.fillStyle = "#fee2e2";
+  ctx.fillRect(m + 26, m + 8, bW, bH);
+  ctx.fillStyle = "#e5484d";
+  ctx.fillRect(m + 26, m + 8, bW * Math.max(0, quest.hp / quest.maxHp), bH);
+  ctx.strokeStyle = "#2b2340"; ctx.lineWidth = 1;
+  ctx.strokeRect(m + 26, m + 8, bW, bH);
+  ctx.fillStyle = "#fff";
+  ctx.font = "10px sans-serif";
+  ctx.fillText(`${quest.hp}/${quest.maxHp}`, m + 29, m + 14);
+
+  // XP
+  ctx.font = "bold 11px sans-serif";
+  ctx.fillStyle = "#c4b5fd";
+  ctx.fillText("⚡", m + 6, m + 14 + lh);
+  const xpInLvl = quest.xp - (quest.level - 1) * 3;
+  ctx.fillStyle = "#dbeafe";
+  ctx.fillRect(m + 26, m + 8 + lh, bW, bH);
+  ctx.fillStyle = "#7b5cff";
+  ctx.fillRect(m + 26, m + 8 + lh, bW * Math.min(1, xpInLvl / (quest.level * 3)), bH);
+  ctx.strokeRect(m + 26, m + 8 + lh, bW, bH);
+  ctx.fillStyle = "#fff";
+  ctx.font = "10px sans-serif";
+  ctx.fillText(`Lv.${quest.level}`, m + 29, m + 14 + lh);
+
+  // Controls hint
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "10px sans-serif";
+  ctx.fillText("Arrow keys / WASD", m + 6, m + 14 + lh * 2 + 2);
+}
+
+// ---- Input & movement
+function questHandleKey(e, down) {
+  quest.keys[e.key] = down;
+  if (down && !quest.battle && !quest.won && !quest.lost) questMove();
+}
+
+function questMove() {
+  if (!questDungeonRef) return;
+  const { map, TW } = questDungeonRef;
+  const k = quest.keys;
+  let nx = quest.px, ny = quest.py;
+  if (k["ArrowUp"]    || k["w"] || k["W"]) ny--;
+  if (k["ArrowDown"]  || k["s"] || k["S"]) ny++;
+  if (k["ArrowLeft"]  || k["a"] || k["A"]) nx--;
+  if (k["ArrowRight"] || k["d"] || k["D"]) nx++;
+  if (nx === quest.px && ny === quest.py) return;
+  if (ny < 0 || ny >= Q_ROWS || nx < 0 || nx >= TW) return;
+  const t = map[ny][nx];
+  if (t === Q_TILES.WALL) return;
+  quest.px = nx; quest.py = ny;
+
+  const key = `${nx},${ny}`;
+  if ((t === Q_TILES.QUESTION || t === Q_TILES.BOSS) && !quest.defeatedTiles.has(key)) {
+    const isBoss = t === Q_TILES.BOSS;
+    const qData = getQForTile(key);
+    quest.battle = { ...qData, tileKey: key, isBoss };
+    questShowBattle();
+  } else if (t === Q_TILES.HEAL && !quest.defeatedTiles.has(key)) {
+    quest.hp = Math.min(quest.maxHp, quest.hp + 2);
+    quest.defeatedTiles.add(key);
+    questFlash("💊 Healed +2 HP!");
+  }
+}
+
+function questFlash(msg, duration) {
+  quest.message = msg;
+  clearTimeout(quest._msgTimer);
+  quest._msgTimer = setTimeout(() => { quest.message = ""; }, duration || 1800);
+}
+
+// ---- Battle UI
+// Uses direct DOM manipulation + direct onclick — does NOT rely on data-act delegation
+// so it always works regardless of #app re-renders.
+function questShowBattle() {
+  cancelAnimationFrame(quest.animFrame);
+  const overlay = document.getElementById("questBattleOverlay");
+  if (!overlay) return;
+  const b = quest.battle;
+  if (!b) { questHideBattle(); return; }
+
+  const isBoss = b.isBoss;
+  overlay.innerHTML = `
+    <div class="qb-panel${isBoss ? " boss" : ""}">
+      <div class="qb-badge">${isBoss ? "👾 BOSS BATTLE!" : "⚔️ Quiz Battle!"}</div>
+      <div class="qb-title">${esc(b.q)}</div>
+      <div class="qb-opts" id="qbOpts">
+        ${b.options.map((o, i) => `<button class="qb-opt" id="qbOpt${i}">
+          <span class="qb-letter">${String.fromCharCode(65 + i)}</span>${esc(o)}</button>`).join("")}
+      </div>
+      <div class="qb-hud" id="qbHud">❤️ ${quest.hp}/${quest.maxHp} HP &nbsp;·&nbsp; ⚡ XP ${quest.xp} &nbsp;·&nbsp; Lv.${quest.level}</div>
+    </div>`;
+
+  // Bind direct click handlers — no data-act, guaranteed to work
+  b.options.forEach((_, i) => {
+    const btn = document.getElementById(`qbOpt${i}`);
+    if (btn) btn.onclick = () => questAnswerBattle(i);
+  });
+}
+
+function questAnswerBattle(idx) {
+  const b = quest.battle;
+  if (!b) return;
+
+  const opts = b.options;
+  // Disable all buttons immediately to prevent double-click
+  opts.forEach((_, i) => {
+    const btn = document.getElementById(`qbOpt${i}`);
+    if (btn) { btn.disabled = true; btn.onclick = null; }
+  });
+
+  if (idx === b.answer) {
+    // ✅ Correct
+    const btn = document.getElementById(`qbOpt${idx}`);
+    if (btn) btn.style.background = "#20c997";
+    quest.defeatedTiles.add(b.tileKey);
+    quest.xp++;
+    if (quest.xp >= quest.level * 3) quest.level++;
+    if (b.isBoss) { quest.xp += 2; if (quest.xp >= quest.level * 3) quest.level++; }
+    quest.battle = null;
+
+    if (b.isBoss) {
+      setTimeout(() => {
+        quest.won = true;
+        questHideBattle();
+        render();
+      }, 900);
+    } else {
+      questFlash("✅ Correct! +1 XP 🎉");
+      setTimeout(() => questHideBattle(), 700);
+    }
+  } else {
+    // ❌ Wrong
+    const wrongBtn = document.getElementById(`qbOpt${idx}`);
+    const rightBtn = document.getElementById(`qbOpt${b.answer}`);
+    if (wrongBtn) wrongBtn.style.background = "#fecaca";
+    if (rightBtn) rightBtn.style.background = "#d1fae5";
+    quest.hp--;
+    // Update HUD inside battle panel
+    const hud = document.getElementById("qbHud");
+    if (hud) hud.innerHTML = `❤️ ${quest.hp}/${quest.maxHp} HP &nbsp;·&nbsp; ⚡ XP ${quest.xp} &nbsp;·&nbsp; Lv.${quest.level} &nbsp;·&nbsp; <span style="color:#e5484d">❌ Wrong answer!</span>`;
+
+    if (quest.hp <= 0) {
+      quest.battle = null;
+      setTimeout(() => {
+        quest.lost = true;
+        questHideBattle();
+        render();
+      }, 1000);
+    } else {
+      // Let player try the same question again after seeing correct answer
+      setTimeout(() => questHideBattle(), 1600);
+    }
+  }
+}
+
+function questHideBattle() {
+  quest.battle = null;
+  const overlay = document.getElementById("questBattleOverlay");
+  if (overlay) overlay.innerHTML = "";
+  if (quest.active && !quest.won && !quest.lost) {
+    cancelAnimationFrame(quest.animFrame);
+    quest.animFrame = requestAnimationFrame(questLoop);
+  }
+}
+
+let questDungeonRef = null;
+
+function questLoop() {
+  if (!quest.active || quest.battle || quest.won || quest.lost) return;
+  const canvas = document.getElementById("questCanvas");
+  if (!canvas) return; // canvas removed (navigated away) — just stop silently
+  questDraw(canvas);
+  quest.animFrame = requestAnimationFrame(questLoop);
+}
+
+function vQuest() {
+  if (quest.won) {
+    return `
+      <section class="panel quest-intro">
+        <div class="qi-hero">🏆</div>
+        <h2>Congratulations!</h2>
+        <p>You defeated all chapter bosses and conquered the MIS Dungeon!<br>
+        Final XP: <strong>${quest.xp}</strong> · Level: <strong>${quest.level}</strong></p>
+        <button class="btn" data-act="questReset" style="margin-top:16px">🔄 Play Again</button>
+      </section>`;
+  }
+  if (quest.lost) {
+    return `
+      <section class="panel quest-intro">
+        <div class="qi-hero">💀</div>
+        <h2>Game Over</h2>
+        <p>You ran out of HP! Review the Notes section and try again.</p>
+        <button class="btn" data-act="questReset" style="margin-top:16px">🔄 Try Again</button>
+      </section>`;
+  }
+  if (!quest.active) {
+    return `
+      <section class="panel quest-intro">
+        <div class="qi-hero">🗺️</div>
+        <h2>MIS Quest — Dungeon Adventure</h2>
+        <p class="hint">Walk through <strong>5 chapter rooms</strong>. Step on <strong>❓</strong> tiles to fight quiz battles. Answer correctly → earn XP and level up. Touch <strong>💊</strong> tiles to heal. Defeat the <strong>👾 Final Boss</strong> in Chapter 5 to win!</p>
+        <div class="qi-controls">
+          <div class="qi-key">⬆⬇⬅➡</div><span>or</span>
+          <div class="qi-key">W A S D</div><span>to move</span>
+        </div>
+        <button class="btn" data-act="questStart" style="margin-top:16px">⚔️ Start Adventure!</button>
+      </section>`;
+  }
+
+  // Active game — render canvas container
+  // The game loop is started by questStart action after render
+  return `
+    <section class="panel quest-panel" style="padding:0;overflow:hidden">
+      <div class="quest-wrap">
+        <canvas id="questCanvas"
+          width="${Q_COLS * Q_TILE}"
+          height="${Q_ROWS * Q_TILE}"
+          style="display:block;width:100%;border-radius:0 0 var(--radius,14px) var(--radius,14px);cursor:crosshair;outline:none"
+          tabindex="0"></canvas>
+        <div id="questBattleOverlay" class="quest-battle-overlay"></div>
+      </div>
+    </section>`;
+}
+
+// ================================================================ END MIS QUEST
+
 const VIEWS = {
   dashboard: vDashboard, announcements: vAnnouncements,
   attendance: vAttendance, notes: vNotes, quizzes: vQuizzes, students: vStudents,
   home: vHome, squizzes: vStudentQuizzes, myattendance: vMyAttendance,
+  quest: vQuest,
 };
 
 // ================================================================ ACTIONS
@@ -940,8 +1437,13 @@ const actions = {
   loginTab: (d) => { loginTab = d.tab; render(); },
   logout,
   nav: (d) => {
-    // clear timer when leaving quiz
+    // clean up timer and quest when navigating away
     if (d.view !== "squizzes") clearTimer();
+    if (d.view !== "quest") {
+      cancelAnimationFrame(quest.animFrame);
+      const qc = document.getElementById("questCanvas");
+      if (qc && qc._cleanup) qc._cleanup();
+    }
     view = d.view; ui.taking = null; ui.lastAttempt = null; render(); window.scrollTo(0, 0);
   },
 
@@ -1020,6 +1522,40 @@ const actions = {
   startQuiz: (d) => { view = "squizzes"; ui.taking = d.id; ui.lastAttempt = null; clearTimer(); render(); window.scrollTo(0, 0); },
   cancelTake: () => { clearTimer(); ui.taking = null; render(); },
   closeReview: () => { ui.lastAttempt = null; render(); },
+
+  // MIS Quest
+  questStart: () => {
+    questReset();
+    questDungeonRef = buildDungeon();
+    quest.active = true;
+    render();
+    // Wire up after render — canvas now exists in DOM
+    requestAnimationFrame(() => {
+      const canvas = document.getElementById("questCanvas");
+      if (!canvas) return;
+      canvas.focus();
+      const kd = (e) => {
+        if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","w","a","s","d","W","A","S","D"].includes(e.key)) {
+          e.preventDefault();
+          questHandleKey(e, true);
+        }
+      };
+      const ku = (e) => questHandleKey(e, false);
+      window.addEventListener("keydown", kd);
+      window.addEventListener("keyup", ku);
+      canvas._cleanup = () => {
+        window.removeEventListener("keydown", kd);
+        window.removeEventListener("keyup", ku);
+      };
+      questLoop();
+    });
+  },
+  questReset: () => {
+    const canvas = document.getElementById("questCanvas");
+    if (canvas && canvas._cleanup) canvas._cleanup();
+    questReset();
+    render();
+  },
 };
 
 const forms = {

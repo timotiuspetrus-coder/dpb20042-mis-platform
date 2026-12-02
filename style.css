@@ -676,3 +676,144 @@ details.note-card summary::-webkit-details-marker { display: none; }
   background: rgba(0,0,0,.05);
 }
 .ai-insight p { margin: 0; font-size: .9rem; line-height: 1.55; }
+
+/* ================================================================
+   MIS QUEST — RPG dungeon game
+   ================================================================ */
+
+/* Intro / result screen */
+.quest-intro {
+  text-align: center;
+  padding: 40px 32px !important;
+}
+.qi-hero {
+  font-size: 5rem;
+  display: block;
+  margin-bottom: 10px;
+  animation: float 3s ease-in-out infinite;
+}
+.qi-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: .95rem;
+  color: var(--muted);
+}
+.qi-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #2b2340;
+  color: #ffc53d;
+  font-weight: 800;
+  font-size: .85rem;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 2px solid #2b2340;
+  box-shadow: 3px 3px 0 #ffc53d;
+  letter-spacing: .5px;
+}
+
+/* Canvas wrapper */
+.quest-panel { position: relative; }
+.quest-wrap  { position: relative; display: inline-block; width: 100%; }
+#questCanvas {
+  display: block;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  outline: none;
+  border-radius: 0 0 18px 18px;
+}
+
+/* Battle overlay — covers canvas */
+.quest-battle-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(43,35,64,.72);
+  backdrop-filter: blur(3px);
+  border-radius: 0 0 18px 18px;
+  z-index: 10;
+}
+.quest-battle-overlay:empty { display: none; }
+
+/* Battle panel */
+.qb-panel {
+  background: #fff;
+  border: 3px solid #2b2340;
+  border-radius: 22px;
+  padding: 24px 28px;
+  max-width: 420px;
+  width: 90%;
+  box-shadow: 6px 6px 0 #2b2340;
+  animation: pop-in .3s var(--bounce);
+  text-align: center;
+}
+.qb-panel.won  { background: linear-gradient(135deg,#edfdf5,#d1fae5); border-color: var(--present); box-shadow: 6px 6px 0 var(--present); }
+.qb-panel.lost { background: linear-gradient(135deg,#fee2e2,#fecaca); border-color: var(--absent);  box-shadow: 6px 6px 0 var(--absent); }
+.qb-panel.boss { background: linear-gradient(135deg,#fff0f8,#fff); border-color: var(--pink,#ff5fa2); box-shadow: 6px 6px 0 var(--pink,#ff5fa2); }
+
+.qb-badge {
+  display: inline-block;
+  background: linear-gradient(135deg,#ff5fa2,#7b5cff);
+  color: #fff;
+  font-weight: 800;
+  font-size: .78rem;
+  padding: 3px 14px;
+  border-radius: 999px;
+  border: 2px solid #2b2340;
+  box-shadow: 2px 2px 0 #2b2340;
+  margin-bottom: 10px;
+  letter-spacing: .5px;
+  text-transform: uppercase;
+}
+.qb-title {
+  font-family: var(--font-head, sans-serif);
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin-bottom: 14px;
+  line-height: 1.4;
+}
+.qb-sub  { color: var(--muted); font-size: .9rem; margin-bottom: 14px; }
+.qb-xp   { font-size: 1.1rem; font-weight: 800; margin-bottom: 14px; color: #7b5cff; }
+
+.qb-opts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.qb-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: #f4efff;
+  border: 2px solid #2b2340;
+  border-radius: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 600;
+  box-shadow: 2px 2px 0 #2b2340;
+  transition: transform .15s var(--bounce), background .15s;
+}
+.qb-opt:hover { background: #7b5cff; color: #fff; transform: translateX(4px) scale(1.02); }
+.qb-opt:hover .qb-letter { background: #fff; color: #7b5cff; }
+.qb-letter {
+  display: inline-grid;
+  place-items: center;
+  width: 28px; height: 28px;
+  border-radius: 8px;
+  background: #2b2340;
+  color: #ffc53d;
+  font-size: .78rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.qb-hud {
+  font-size: .8rem;
+  color: var(--muted);
+  border-top: 1px solid var(--soft-line, #ece6f5);
+  padding-top: 10px;
+  margin-top: 4px;
+}
